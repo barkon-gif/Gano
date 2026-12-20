@@ -1,0 +1,80 @@
+import express from "express";
+
+const app = express();
+app.use(express.json());
+
+// تخزين مؤقت في الذاكرة (يتفرغ إذا أعيد تشغيل الخادم)
+const inbox = [];
+
+// كلمة سر رابط الاستقبال (غيّرها إلى كلمة من اختيارك)
+const SECRET = process.env.INBOX_KEY || "1234";
+
+// نقطة استقبال البيانات (يستدعيها رابط الدخول لاحقاً)
+app.post("/api/save", (req, res) => {
+  const { lat, lng, accuracy } = req.body || {};
+  if (typeof lat !== "number" || typeof lng !== "number") {
+    return res.status(400).json({ ok: false, error: "بيانات غير صالحة" });
+  }
+
+  inbox.unshift({
+    id: inbox.length + 1,
+    lat,
+    lng,
+    accuracy: Math.round(accuracy || 0),
+    time: new Date().toLocaleString("ar"),
+    mapsUrl: `https://maps.google.com/?q=${lat},${lng}`
+  });
+
+  res.json({ ok: true });
+});
+
+// 1) رابط الاستقبال: /inbox?key=1234
+app.get("/inbox", (req, res) => {
+  if (req.query.key !== SECRET) {
+    return res.status(401).type("html").send("<h3>غير مصرح لك بالدخول</h3>");
+  }
+
+  const rows = inbox
+    .map(
+      (r) => `
+      <tr>
+        <td>#${r.id}</td>
+        <td>${r.time}</td>
+        <td>${r.lat.toFixed(6)}, ${r.lng.toFixed(6)}</td>
+        <td>~${r.accuracy} م</td>
+        <td><a href="${r.mapsUrl}" target="_blank">فتح الخريطة</a></td>
+      </tr>`
+    )
+    .join("");
+
+  res.type("html").send(`<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>صندوق الاستقبال</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 20px; background: #f8fafc; }
+    table { width: 100%; border-collapse: collapse; background: #fff; }
+    th, td { padding: 10px; border: 1px solid #e2e8f0; text-align: right; font-size: 14px; }
+    th { background: #0f172a; color: #fff; }
+  </style>
+</head>
+<body>
+  <h2>الاستقبال (${inbox.length})</h2>
+  <button onclick="location.reload()">تحديث</button>
+  <br><br>
+  <table>
+    <thead>
+      <tr><th>#</th><th>الوقت</th><th>الإحداثيات</th><th>الدقة</th><th>الخريطة</th></tr>
+    </thead>
+    <tbody>
+      ${rows || '<tr><td colspan="5" style="text-align:center;">لا يوجد شيء بعد</td></tr>'}
+    </tbody>
+  </table>
+</body>
+</html>`);
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(`Inbox ready on :${PORT}/inbox?key=${SECRET}`));
